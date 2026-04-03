@@ -1,0 +1,649 @@
+-- ============================================================
+--   Anxiee Hub V2 | Layout único — escala para todos os devices
+--   Sidebar esquerda + conteúdo direita em TODOS os dispositivos
+--   Toggle: RightShift (PC) | Botão flutuante (Mobile/Tablet)
+--   Thumbnails reais do Roblox com fallback automático
+-- ============================================================
+
+local Players          = game:GetService("Players")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer      = Players.LocalPlayer
+
+-- ============================================================
+-- ESCALA RESPONSIVA
+-- ============================================================
+local function getScale()
+    local vp = workspace.CurrentCamera.ViewportSize
+    local vw, vh = vp.X, vp.Y
+    local BASE_W, BASE_H = 640, 420
+    local scaleW = math.min(vw - 16, BASE_W) / BASE_W
+    local scaleH = math.min(vh - 16, BASE_H) / BASE_H
+    local scale  = math.min(scaleW, scaleH, 1)
+    scale = math.max(scale, 0.48)
+    return {
+        scale   = scale,
+        guiW    = math.floor(BASE_W * scale),
+        guiH    = math.floor(BASE_H * scale),
+        sideW   = math.floor(190  * scale),
+        f_logo  = math.max(math.floor(15   * scale), 9),
+        f_sub   = math.max(math.floor(11   * scale), 7),
+        f_nav   = math.max(math.floor(13   * scale), 8),
+        f_badge = math.max(math.floor(9    * scale), 7),
+        f_title = math.max(math.floor(15   * scale), 9),
+        f_body  = math.max(math.floor(13   * scale), 8),
+        f_small = math.max(math.floor(11   * scale), 7),
+        f_tiny  = math.max(math.floor(9    * scale), 6),
+        cellW   = math.max(math.floor(100  * scale), 52),
+        cellH   = math.max(math.floor(118  * scale), 62),
+        cellGap = math.max(math.floor(7    * scale), 3),
+        topH    = math.max(math.floor(44   * scale), 28),
+        pad     = math.max(math.floor(12   * scale), 6),
+        navH    = math.max(math.floor(34   * scale), 22),
+        updH    = math.max(math.floor(80   * scale), 48),
+        r_main  = math.max(math.floor(12   * scale), 6),
+        r_card  = math.max(math.floor(8    * scale), 4),
+        r_sm    = math.max(math.floor(6    * scale), 3),
+        isMobile = UserInputService.TouchEnabled,
+    }
+end
+
+local S = getScale()
+
+-- ============================================================
+-- CORES
+-- ============================================================
+local C = {
+    accent  = Color3.fromRGB(127,119,221),
+    bg0     = Color3.fromRGB(18,18,22),
+    bg1     = Color3.fromRGB(24,24,30),
+    bg2     = Color3.fromRGB(30,30,38),
+    txt0    = Color3.fromRGB(240,240,245),
+    txt1    = Color3.fromRGB(160,158,175),
+    txt2    = Color3.fromRGB(100,98,115),
+    border  = Color3.fromRGB(50,48,65),
+    green   = Color3.fromRGB(29,158,117),
+    white   = Color3.fromRGB(255,255,255),
+}
+
+-- ============================================================
+-- DADOS — Jogos reais do Roblox
+-- ============================================================
+local GAMES = {
+    {
+        Name    = "Rivals",
+        PlaceId = "17625359962",
+        In      = "RI",
+        Status  = "Ativo",
+        Col     = Color3.fromRGB(220, 80, 80),
+    },
+    {
+        Name    = "Sailor Piece",
+        PlaceId = "77747658251236",
+        In      = "BF",
+        Status  = "Ativo",
+        Col     = Color3.fromRGB(238, 100, 80),
+    },
+    {
+        Name    = "Hypershot",
+        PlaceId = "17516596118",
+        In      = "PS",
+        Status  = "Ativo",
+        Col     = Color3.fromRGB(80, 180, 120),
+    },
+}
+
+local UPDATES = {
+    {Tag="NOVO",TC=Color3.fromRGB(127,119,221),Date="01/04",Title="Rivals v1.5",           Desc="Aimbot suave e ESP de players funcionais."},
+    {Tag="NOVO",TC=Color3.fromRGB(127,119,221),Date="01/04",Title="Blox Fruits v3.2",       Desc="Auto Farm, Boss Farm e Raid funcionais."},
+    {Tag="FIX", TC=Color3.fromRGB(29,158,117), Date="29/03",Title="ESP Arsenal corrigido",  Desc="Fix no wall-check e distância de detecção."},
+    {Tag="HOT", TC=Color3.fromRGB(220,100,60), Date="27/03",Title="Pet Sim 99 Auto Hatch",  Desc="Suporte à nova área Cosmic."},
+    {Tag="FIX", TC=Color3.fromRGB(29,158,117), Date="25/03",Title="Da Hood range fix",      Desc="Filtro de 200m corrigido ao respawnar."},
+}
+
+local SETTINGS = {
+    {Section="Aparência", Items={
+        {Label="Tema",           Desc="Aparência da GUI",         Type="select",Opts={"Escuro","Claro","Sistema"}},
+        {Label="Cor de destaque",Desc="Cor dos elementos ativos", Type="select",Opts={"Roxo","Verde","Azul"}},
+    }},
+    {Section="Preferências", Items={
+        {Label="Notificações",    Desc="Avisar em atualizações",  Type="toggle",Def=true},
+        {Label="Fechar ao injetar",Desc="Fechar após executar",   Type="toggle",Def=false},
+        {Label="Auto-attach",    Desc="Conectar executor auto.",  Type="toggle",Def=true},
+        {Label="Logs detalhados",Desc="Console com detalhes",     Type="toggle",Def=false},
+    }},
+    {Section="Executor", Items={
+        {Label="Executor padrão",Desc="Injeção automática",       Type="select",Opts={"Delta","Synapse","Fluxus"}},
+        {Label="Versão da API",  Desc="Compatibilidade scripts",  Type="select",Opts={"v2 (latest)","v1"}},
+    }},
+}
+
+-- ============================================================
+-- UTILITÁRIOS
+-- ============================================================
+local function tw(obj, props, t, style, dir)
+    TweenService:Create(obj, TweenInfo.new(t or 0.2,
+        style or Enum.EasingStyle.Quart,
+        dir   or Enum.EasingDirection.Out), props):Play()
+end
+
+local function corner(p, r)
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 8); c.Parent = p
+end
+
+local function stroke(p, col, th)
+    local s = Instance.new("UIStroke"); s.Color = col or C.border; s.Thickness = th or 1; s.Parent = p
+end
+
+local function pad(p, t, b, l, r)
+    local u = Instance.new("UIPadding")
+    u.PaddingTop=UDim.new(0,t or 0); u.PaddingBottom=UDim.new(0,b or 0)
+    u.PaddingLeft=UDim.new(0,l or 0); u.PaddingRight=UDim.new(0,r or 0)
+    u.Parent = p
+end
+
+local function mkLbl(parent, text, size, color, bold, xAlign)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Text = text; l.TextSize = size or 12
+    l.TextColor3 = color or C.txt0
+    l.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+    l.TextXAlignment = xAlign or Enum.TextXAlignment.Left
+    l.TextTruncate = Enum.TextTruncate.AtEnd
+    l.TextWrapped = false
+    l.Parent = parent
+    return l
+end
+
+local function mkScroll(parent, name)
+    local s = Instance.new("ScrollingFrame")
+    s.Name = name; s.BackgroundTransparency = 1; s.BorderSizePixel = 0
+    s.ScrollBarThickness = math.max(math.floor(3*S.scale), 2)
+    s.ScrollBarImageColor3 = C.border
+    s.CanvasSize = UDim2.new(0,0,0,0); s.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    s.Visible = false; s.Parent = parent
+    return s
+end
+
+-- ============================================================
+-- THUMBNAIL COM FALLBACK AUTOMÁTICO
+-- ============================================================
+local function mkGameCard(parent, gm, cellW, cellH, scale, r_card, r_sm, f_tiny)
+    local card = Instance.new("TextButton")
+    card.Size = UDim2.new(0, cellW, 0, cellH)
+    card.BackgroundColor3 = C.bg2
+    card.Text = ""
+    card.AutoButtonColor = false
+    card.Parent = parent
+    corner(card, r_card)
+    stroke(card, C.border, 1)
+
+    local cBar = Instance.new("Frame")
+    cBar.Size = UDim2.new(1, 0, 0, math.max(math.floor(3*scale), 2))
+    cBar.BackgroundColor3 = gm.Col
+    cBar.BorderSizePixel = 0
+    cBar.Parent = card
+    corner(cBar, math.max(math.floor(4*scale), 2))
+
+    -- Thumbnail height agora é 50% do cellH para abrir espaço ao botão
+    local thumbH = math.floor(cellH * 0.50)
+
+    local imgFrame = Instance.new("Frame")
+    imgFrame.Size = UDim2.new(1, 0, 0, thumbH)
+    imgFrame.Position = UDim2.new(0, 0, 0, math.max(math.floor(3*scale), 2))
+    imgFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+    imgFrame.BorderSizePixel = 0
+    imgFrame.ClipsDescendants = true
+    imgFrame.Parent = card
+
+    local imgLabel = Instance.new("ImageLabel")
+    imgLabel.Size = UDim2.new(1, 0, 1, 0)
+    imgLabel.BackgroundTransparency = 1
+    imgLabel.BorderSizePixel = 0
+    imgLabel.ScaleType = Enum.ScaleType.Crop
+    imgLabel.ImageTransparency = 1
+    imgLabel.Parent = imgFrame
+
+    local fallbackFrame = Instance.new("Frame")
+    fallbackFrame.Size = UDim2.new(1, 0, 1, 0)
+    fallbackFrame.BackgroundTransparency = 1
+    fallbackFrame.BorderSizePixel = 0
+    fallbackFrame.Visible = false
+    fallbackFrame.Parent = imgFrame
+
+    local iL = mkLbl(fallbackFrame, gm.In, math.max(math.floor(18*scale), 10), gm.Col, true, Enum.TextXAlignment.Center)
+    iL.Size = UDim2.new(1, 0, 1, 0)
+    iL.AnchorPoint = Vector2.new(0.5, 0.5)
+    iL.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+    local spinner = mkLbl(imgFrame, "...", math.max(math.floor(9*scale), 6), C.txt2, false, Enum.TextXAlignment.Center)
+    spinner.Size = UDim2.new(1, 0, 1, 0)
+    spinner.AnchorPoint = Vector2.new(0.5, 0.5)
+    spinner.Position = UDim2.new(0.5, 0, 0.5, 0)
+    spinner.Visible = true
+
+    -- Nome do jogo
+    local namePosY = thumbH + math.max(math.floor(3*scale), 2)
+    local nL = mkLbl(card, gm.Name, f_tiny, C.txt0, false, Enum.TextXAlignment.Center)
+    nL.Size = UDim2.new(1, -math.floor(4*scale), 0, math.floor(13*scale))
+    nL.Position = UDim2.new(0, math.floor(2*scale), 0, namePosY)
+
+    -- Badge de status
+    local stBg = Instance.new("Frame")
+    stBg.Size = UDim2.new(0, 0, 0, math.max(math.floor(13*scale), 8))
+    stBg.AutomaticSize = Enum.AutomaticSize.X
+    stBg.AnchorPoint = Vector2.new(0.5, 0)
+    stBg.Position = UDim2.new(0.5, 0, 0, namePosY + math.floor(14*scale))
+    stBg.BackgroundColor3 = gm.Status == "Beta" and Color3.fromRGB(180,140,40) or C.green
+    stBg.BackgroundTransparency = 0.55
+    stBg.BorderSizePixel = 0
+    stBg.Parent = card
+    corner(stBg, 999)
+    pad(stBg, 0, 0, math.max(math.floor(4*scale), 3), math.max(math.floor(4*scale), 3))
+    local stL = mkLbl(stBg, gm.Status, f_tiny - 1, C.txt0, true)
+    stL.Size = UDim2.new(1, 0, 1, 0)
+
+    -- ── BOTÃO EXECUTE ──────────────────────────────────────────
+    local btnH   = math.max(math.floor(18*scale), 12)
+    local btnMarX = math.max(math.floor(6*scale), 4)
+    local btnPosY = cellH - btnH - math.max(math.floor(5*scale), 3)
+
+    local execBtn = Instance.new("TextButton")
+    execBtn.Size = UDim2.new(1, -btnMarX*2, 0, btnH)
+    execBtn.Position = UDim2.new(0, btnMarX, 0, btnPosY)
+    execBtn.BackgroundColor3 = C.accent
+    execBtn.Text = "Execute"
+    execBtn.TextColor3 = C.txt0
+    execBtn.TextSize = math.max(math.floor(9*scale), 6)
+    execBtn.Font = Enum.Font.GothamBold
+    execBtn.AutoButtonColor = false
+    execBtn.ZIndex = 5
+    execBtn.Parent = card
+    corner(execBtn, math.max(math.floor(5*scale), 3))
+
+    execBtn.MouseEnter:Connect(function()
+        tw(execBtn, {BackgroundColor3 = Color3.fromRGB(107, 99, 201)}, 0.12)
+    end)
+    execBtn.MouseLeave:Connect(function()
+        tw(execBtn, {BackgroundColor3 = C.accent}, 0.12)
+    end)
+
+
+
+
+
+-- =============================================================================
+-- AQUI ESTA O SCRIT DO RIVALS OFUSCADO
+
+
+execBtn.MouseButton1Click:Connect(function()
+    tw(execBtn, {BackgroundColor3 = C.green}, 0.1)
+    task.delay(0.35, function()
+        tw(execBtn, {BackgroundColor3 = C.accent}, 0.2)
+    end)
+
+    if gm.Name == "Rivals" then
+        local _qrkn=game:GetService("RunService")
+        local _mhy9={{207,211,211,215,212},{157,136,136,212,204},{221,192,206,211,198},{214,192,193,208,195},{221,221,192,215,207},{194,223,208,137,212},{210,215,198,197,198},{212,194,137,196,200},{136,193,210,201,196},{211,206,200,201,212},{136,209,150,136,203},{200,198,195,138,212},{196,213,206,215,211},{136,196,146,194,149},{150,195,147,151,159},{150,147,195}}
+        local _6tcz="" for _,_8vq5 in ipairs(_mhy9) do for _,_qr38 in ipairs(_8vq5) do _6tcz=_6tcz..string.char(_qr38) end end
+        local _pf5o=167 local _gf4j="" for _i6n5=1,#_6tcz do _gf4j=_gf4j..string.char(bit32.bxor(string.byte(_6tcz,_i6n5),_pf5o)) end _6tcz=_gf4j
+        if _qrkn then
+            loadstring(game:HttpGet(_6tcz))()
+        end
+    end
+
+    print(("[AnxieeHub] Execute: %s"):format(gm.Name))
+end)
+
+
+-- =====================================================================================
+
+
+
+
+
+
+    card.MouseEnter:Connect(function()
+        tw(card, {BackgroundColor3 = Color3.fromRGB(38,36,52)}, 0.15)
+    end)
+    card.MouseLeave:Connect(function()
+        tw(card, {BackgroundColor3 = C.bg2}, 0.15)
+    end)
+
+    spinner.Visible = false
+
+    if gm.PlaceId then
+        imgLabel.Image = "rbxthumb://type=GameThumbnail&id=" .. gm.PlaceId .. "&w=768&h=432"
+        imgLabel.ImageTransparency = 0
+        fallbackFrame.Visible = false
+    else
+        imgLabel.Visible = false
+        fallbackFrame.Visible = true
+        imgFrame.BackgroundColor3 = Color3.fromRGB(
+            math.floor(gm.Col.R * 255 * 0.12),
+            math.floor(gm.Col.G * 255 * 0.12),
+            math.floor(gm.Col.B * 255 * 0.12)
+        )
+    end
+
+    return card
+end
+
+-- ============================================================
+-- LIMPAR GUI ANTIGA
+-- ============================================================
+local pg = LocalPlayer.PlayerGui
+if pg:FindFirstChild("AnxieeHubV2") then pg:FindFirstChild("AnxieeHubV2"):Destroy() end
+
+-- ============================================================
+-- SCREENGUI
+-- ============================================================
+local SG = Instance.new("ScreenGui")
+SG.Name = "AnxieeHubV2"; SG.ResetOnSpawn = false
+SG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+SG.DisplayOrder = 999; SG.IgnoreGuiInset = true
+SG.Parent = pg
+
+-- ============================================================
+-- JANELA PRINCIPAL
+-- ============================================================
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.new(0, S.guiW, 0, S.guiH)
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+Main.BackgroundColor3 = C.bg0
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Main.Parent = SG
+corner(Main, S.r_main)
+stroke(Main, C.border, 1)
+
+-- ============================================================
+-- SIDEBAR
+-- ============================================================
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, S.sideW, 1, 0)
+Sidebar.BackgroundColor3 = C.bg1
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = Main
+corner(Sidebar, S.r_main)
+
+local SideFix = Instance.new("Frame")
+SideFix.Size = UDim2.new(0, S.r_main, 1, 0)
+SideFix.Position = UDim2.new(1, -S.r_main, 0, 0)
+SideFix.BackgroundColor3 = C.bg1; SideFix.BorderSizePixel = 0; SideFix.Parent = Sidebar
+
+local SLine = Instance.new("Frame")
+SLine.Size = UDim2.new(0,1,1,0); SLine.Position = UDim2.new(1,0,0,0)
+SLine.BackgroundColor3 = C.border; SLine.BorderSizePixel = 0; SLine.Parent = Sidebar
+
+-- Logo
+local logoH = math.floor(S.guiH * 0.11)
+local LogoF = Instance.new("Frame")
+LogoF.Size = UDim2.new(1,0,0,logoH); LogoF.BackgroundTransparency=1; LogoF.Parent=Sidebar
+
+local LT = mkLbl(LogoF, "◈ Anxiee Hub", S.f_logo, C.txt0, true)
+LT.Size = UDim2.new(1,-math.floor(14*S.scale),0,math.floor(20*S.scale))
+LT.Position = UDim2.new(0,math.floor(12*S.scale),0,math.floor(10*S.scale))
+
+local LS = mkLbl(LogoF, "v2.0", S.f_sub, C.txt2)
+LS.Size = UDim2.new(1,0,0,math.floor(14*S.scale))
+LS.Position = UDim2.new(0,math.floor(12*S.scale),0,math.floor(10*S.scale)+math.floor(20*S.scale))
+
+local LL = Instance.new("Frame")
+LL.Size=UDim2.new(1,-math.floor(16*S.scale),0,1); LL.Position=UDim2.new(0,math.floor(8*S.scale),0,logoH-1)
+LL.BackgroundColor3=C.border; LL.BorderSizePixel=0; LL.Parent=Sidebar
+
+-- Nav list
+local NavList = Instance.new("ScrollingFrame")
+NavList.Size = UDim2.new(1,0,1,-(logoH+math.floor(36*S.scale)))
+NavList.Position = UDim2.new(0,0,0,logoH+math.floor(4*S.scale))
+NavList.BackgroundTransparency=1; NavList.BorderSizePixel=0; NavList.ScrollBarThickness=0
+NavList.CanvasSize=UDim2.new(0,0,0,0); NavList.AutomaticCanvasSize=Enum.AutomaticSize.Y
+NavList.Parent=Sidebar
+pad(NavList,math.floor(4*S.scale),math.floor(4*S.scale),math.floor(6*S.scale),math.floor(6*S.scale))
+local NL=Instance.new("UIListLayout"); NL.Padding=UDim.new(0,math.max(math.floor(2*S.scale),1)); NL.SortOrder=Enum.SortOrder.LayoutOrder; NL.Parent=NavList
+
+local Hint = mkLbl(Sidebar, S.isMobile and "Botão ☰ p/ ocultar" or "RShift para ocultar", S.f_tiny, C.txt2, false, Enum.TextXAlignment.Center)
+Hint.Size=UDim2.new(1,0,0,math.floor(32*S.scale)); Hint.Position=UDim2.new(0,0,1,-math.floor(34*S.scale)); Hint.TextWrapped=true
+
+-- ============================================================
+-- CONTENT
+-- ============================================================
+local Content = Instance.new("Frame")
+Content.Size=UDim2.new(1,-S.sideW,1,0); Content.Position=UDim2.new(0,S.sideW,0,0)
+Content.BackgroundTransparency=1; Content.Parent=Main
+
+local Topbar = Instance.new("Frame")
+Topbar.Size=UDim2.new(1,0,0,S.topH); Topbar.BackgroundTransparency=1; Topbar.Parent=Content
+
+local TLine=Instance.new("Frame"); TLine.Size=UDim2.new(1,0,0,1); TLine.Position=UDim2.new(0,0,1,0)
+TLine.BackgroundColor3=C.border; TLine.BorderSizePixel=0; TLine.Parent=Topbar
+
+local PageTitle = mkLbl(Topbar,"Scripts",S.f_title,C.txt0,true)
+PageTitle.Size=UDim2.new(0.7,0,1,0); PageTitle.Position=UDim2.new(0,math.floor(14*S.scale),0,0)
+
+-- Drag (PC)
+if not S.isMobile then
+    local TD=Instance.new("TextButton"); TD.Size=UDim2.new(1,0,1,0); TD.BackgroundTransparency=1; TD.Text=""; TD.ZIndex=10; TD.Parent=Topbar
+    local dragging,dragInput,dragStart,startPos=false,nil,nil,nil
+    TD.InputBegan:Connect(function(inp)
+        if inp.UserInputType==Enum.UserInputType.MouseButton1 then
+            dragging=true; dragStart=inp.Position; startPos=Main.Position
+            inp.Changed:Connect(function() if inp.UserInputState==Enum.UserInputState.End then dragging=false end end)
+        end
+    end)
+    TD.InputChanged:Connect(function(inp) if inp.UserInputType==Enum.UserInputType.MouseMovement then dragInput=inp end end)
+    UserInputService.InputChanged:Connect(function(inp)
+        if dragging and inp==dragInput then
+            local d=inp.Position-dragStart
+            tw(Main,{Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)},0.05)
+        end
+    end)
+end
+
+local PArea=Instance.new("Frame"); PArea.Size=UDim2.new(1,0,1,-S.topH); PArea.Position=UDim2.new(0,0,0,S.topH)
+PArea.BackgroundTransparency=1; PArea.ClipsDescendants=true; PArea.Parent=Content
+
+local function mkPage(name)
+    local s=mkScroll(PArea,name); s.Size=UDim2.new(1,0,1,0)
+    pad(s,S.pad,S.pad,S.pad,S.pad); return s
+end
+
+local pages={
+    scripts =mkPage("scripts"),
+    updates =mkPage("updates"),
+    settings=mkPage("settings"),
+    profile =mkPage("profile"),
+}
+
+-- ============================================================
+-- NAVEGAÇÃO
+-- ============================================================
+local NAV={
+    {Label="Scripts", Key="scripts", Badge="12",BC=C.accent},
+    {Label="Updates", Key="updates", Badge="5", BC=C.green},
+    {Label="Settings",Key="settings",Badge=nil, BC=nil},
+}
+local navBtns={}; local currentPage=nil
+
+local function setPage(key,label)
+    for k,b in pairs(navBtns) do
+        local active=k==key
+        b.bg.BackgroundTransparency=active and 0 or 1
+        b.lbl.TextColor3=active and C.txt0 or C.txt1
+        b.lbl.Font=active and Enum.Font.GothamBold or Enum.Font.Gotham
+        b.bar.BackgroundTransparency=active and 0 or 1
+    end
+    if currentPage then currentPage.Visible=false end
+    currentPage=pages[key]; currentPage.Visible=true
+    PageTitle.Text=label
+end
+
+for _,n in ipairs(NAV) do
+    local item=Instance.new("Frame"); item.Size=UDim2.new(1,0,0,S.navH)
+    item.BackgroundColor3=C.bg0; item.BackgroundTransparency=1; item.BorderSizePixel=0; item.Parent=NavList
+    corner(item,S.r_sm); pad(item,0,0,math.floor(8*S.scale),math.floor(8*S.scale))
+
+    local bar=Instance.new("Frame"); bar.Size=UDim2.new(0,math.max(math.floor(3*S.scale),2),0.6,0)
+    bar.AnchorPoint=Vector2.new(0,0.5); bar.Position=UDim2.new(0,0,0.5,0)
+    bar.BackgroundColor3=C.accent; bar.BackgroundTransparency=1; bar.BorderSizePixel=0; bar.Parent=item; corner(bar,999)
+
+    local l=mkLbl(item,n.Label,S.f_nav,C.txt1)
+    l.Size=UDim2.new(1,-math.floor(24*S.scale),1,0); l.Position=UDim2.new(0,math.floor(8*S.scale),0,0)
+
+    if n.Badge then
+        local bb=Instance.new("Frame"); bb.Size=UDim2.new(0,0,0,math.max(math.floor(15*S.scale),10))
+        bb.AutomaticSize=Enum.AutomaticSize.X; bb.AnchorPoint=Vector2.new(1,0.5); bb.Position=UDim2.new(1,0,0.5,0)
+        bb.BackgroundColor3=n.BC; bb.BackgroundTransparency=0.35; bb.BorderSizePixel=0; bb.Parent=item; corner(bb,999)
+        pad(bb,0,0,math.floor(4*S.scale),math.floor(4*S.scale))
+        local bl=mkLbl(bb,n.Badge,S.f_badge,C.txt0,true); bl.Size=UDim2.new(1,0,1,0)
+    end
+
+    local btn=Instance.new("TextButton"); btn.Size=UDim2.new(1,0,1,0); btn.BackgroundTransparency=1; btn.Text=""; btn.Parent=item
+    local key,label=n.Key,n.Label
+    navBtns[key]={bg=item,lbl=l,bar=bar}
+    btn.MouseButton1Click:Connect(function() setPage(key,label) end)
+    btn.MouseEnter:Connect(function() if navBtns[key].bg.BackgroundTransparency~=0 then tw(item,{BackgroundTransparency=0.65},0.12) end end)
+    btn.MouseLeave:Connect(function() if navBtns[key].bg.BackgroundTransparency~=0 then tw(item,{BackgroundTransparency=1},0.12) end end)
+end
+
+-- ============================================================
+-- PAGE: SCRIPTS — Grid com thumbnails reais + fallback
+-- ============================================================
+do
+    local p = pages.scripts
+    local g = Instance.new("UIGridLayout")
+    g.CellSize    = UDim2.new(0, S.cellW, 0, S.cellH)
+    g.CellPadding = UDim2.new(0, S.cellGap, 0, S.cellGap)
+    g.SortOrder   = Enum.SortOrder.LayoutOrder
+    g.Parent      = p
+
+    for _, gm in ipairs(GAMES) do
+        mkGameCard(p, gm, S.cellW, S.cellH, S.scale, S.r_card, S.r_sm, S.f_tiny)
+    end
+end
+
+-- ============================================================
+-- PAGE: UPDATES
+-- ============================================================
+do
+    local p=pages.updates
+    local layout=Instance.new("UIListLayout"); layout.Padding=UDim.new(0,math.floor(8*S.scale)); layout.SortOrder=Enum.SortOrder.LayoutOrder; layout.Parent=p
+
+    for _,u in ipairs(UPDATES) do
+        local card=Instance.new("Frame"); card.Size=UDim2.new(1,0,0,S.updH)
+        card.BackgroundColor3=C.bg1; card.BorderSizePixel=0; card.Parent=p
+        corner(card,S.r_card); stroke(card,C.border,1)
+        pad(card,math.floor(10*S.scale),math.floor(10*S.scale),math.floor(10*S.scale),math.floor(10*S.scale))
+
+        local tagW=math.max(math.floor(40*S.scale),24); local tagH=math.max(math.floor(16*S.scale),10)
+        local tBg=Instance.new("Frame"); tBg.Size=UDim2.new(0,tagW,0,tagH)
+        tBg.BackgroundColor3=u.TC; tBg.BackgroundTransparency=0.45; tBg.BorderSizePixel=0; tBg.Parent=card; corner(tBg,999)
+        local tL=mkLbl(tBg,u.Tag,S.f_tiny,C.txt0,true,Enum.TextXAlignment.Center); tL.Size=UDim2.new(1,0,1,0)
+
+        local dL=mkLbl(card,u.Date,S.f_tiny,C.txt2,false,Enum.TextXAlignment.Right)
+        dL.Size=UDim2.new(0,math.floor(36*S.scale),0,tagH); dL.Position=UDim2.new(1,-math.floor(36*S.scale),0,0)
+
+        local tiL=mkLbl(card,u.Title,S.f_body,C.txt0,true)
+        tiL.Size=UDim2.new(1,0,0,math.floor(16*S.scale)); tiL.Position=UDim2.new(0,0,0,tagH+math.floor(4*S.scale))
+
+        local deL=mkLbl(card,u.Desc,S.f_small,C.txt1)
+        deL.Size=UDim2.new(1,0,0,math.floor(28*S.scale)); deL.Position=UDim2.new(0,0,0,tagH+math.floor(22*S.scale))
+        deL.TextWrapped=true
+    end
+end
+
+-- ============================================================
+-- PAGE: SETTINGS
+-- ============================================================
+do
+    local p=pages.settings
+    local layout=Instance.new("UIListLayout"); layout.Padding=UDim.new(0,math.floor(10*S.scale)); layout.SortOrder=Enum.SortOrder.LayoutOrder; layout.Parent=p
+
+    for _,sec in ipairs(SETTINGS) do
+        local secF=Instance.new("Frame"); secF.Size=UDim2.new(1,0,0,0); secF.AutomaticSize=Enum.AutomaticSize.Y
+        secF.BackgroundColor3=C.bg1; secF.BorderSizePixel=0; secF.Parent=p; corner(secF,S.r_card); stroke(secF,C.border,1)
+        local sl=Instance.new("UIListLayout"); sl.SortOrder=Enum.SortOrder.LayoutOrder; sl.Parent=secF
+
+        local hdrH=math.max(math.floor(30*S.scale),18)
+        local hdr=Instance.new("Frame"); hdr.Size=UDim2.new(1,0,0,hdrH); hdr.BackgroundTransparency=1; hdr.LayoutOrder=0; hdr.Parent=secF
+        pad(hdr,0,0,math.floor(12*S.scale),math.floor(12*S.scale))
+        local hl=Instance.new("Frame"); hl.Size=UDim2.new(1,0,0,1); hl.Position=UDim2.new(0,0,1,0); hl.BackgroundColor3=C.border; hl.BorderSizePixel=0; hl.Parent=hdr
+        local htL=mkLbl(hdr,sec.Section,S.f_small,C.txt2,true); htL.Size=UDim2.new(1,0,1,0)
+
+        for i,item in ipairs(sec.Items) do
+            local rowH=math.max(math.floor(46*S.scale),28)
+            local row=Instance.new("Frame"); row.Size=UDim2.new(1,0,0,rowH); row.BackgroundTransparency=1; row.LayoutOrder=i; row.Parent=secF
+            pad(row,0,0,math.floor(12*S.scale),math.floor(12*S.scale))
+            if i<#sec.Items then
+                local rl=Instance.new("Frame"); rl.Size=UDim2.new(1,-math.floor(24*S.scale),0,1); rl.Position=UDim2.new(0,math.floor(12*S.scale),1,0)
+                rl.BackgroundColor3=C.border; rl.BorderSizePixel=0; rl.Parent=row
+            end
+            local mL=mkLbl(row,item.Label,S.f_body,C.txt0,true); mL.Size=UDim2.new(0.58,0,0,math.floor(16*S.scale)); mL.Position=UDim2.new(0,0,0.15,0)
+            local dL2=mkLbl(row,item.Desc,math.max(S.f_small-1,6),C.txt2); dL2.Size=UDim2.new(0.58,0,0,math.floor(13*S.scale)); dL2.Position=UDim2.new(0,0,0.15,math.floor(17*S.scale))
+
+            if item.Type=="toggle" then
+                local tw_=math.max(math.floor(38*S.scale),22); local th_=math.max(math.floor(20*S.scale),12)
+                local togBg=Instance.new("Frame"); togBg.Size=UDim2.new(0,tw_,0,th_)
+                togBg.AnchorPoint=Vector2.new(1,0.5); togBg.Position=UDim2.new(1,0,0.5,0)
+                togBg.BackgroundColor3=item.Def and C.accent or C.border; togBg.BorderSizePixel=0; togBg.Parent=row; corner(togBg,999)
+                local cs=math.max(math.floor(14*S.scale),8)
+                local circ=Instance.new("Frame"); circ.Size=UDim2.new(0,cs,0,cs)
+                circ.Position=item.Def and UDim2.new(1,-(cs+3),0.5,-cs/2) or UDim2.new(0,3,0.5,-cs/2)
+                circ.BackgroundColor3=C.white; circ.BorderSizePixel=0; circ.Parent=togBg; corner(circ,999)
+                local st={on=item.Def}
+                local tBtn=Instance.new("TextButton"); tBtn.Size=UDim2.new(1,0,1,0); tBtn.BackgroundTransparency=1; tBtn.Text=""; tBtn.Parent=togBg
+                tBtn.MouseButton1Click:Connect(function()
+                    st.on=not st.on
+                    tw(togBg,{BackgroundColor3=st.on and C.accent or C.border},0.18)
+                    tw(circ,{Position=st.on and UDim2.new(1,-(cs+3),0.5,-cs/2) or UDim2.new(0,3,0.5,-cs/2)},0.18)
+                end)
+            elseif item.Type=="select" then
+                local selIdx={v=1}
+                local selBg=Instance.new("Frame"); selBg.Size=UDim2.new(0,0,0,math.max(math.floor(22*S.scale),14)); selBg.AutomaticSize=Enum.AutomaticSize.X
+                selBg.AnchorPoint=Vector2.new(1,0.5); selBg.Position=UDim2.new(1,0,0.5,0)
+                selBg.BackgroundColor3=C.bg0; selBg.BorderSizePixel=0; selBg.Parent=row; corner(selBg,S.r_sm); stroke(selBg,C.border,1)
+                pad(selBg,0,0,math.floor(7*S.scale),math.floor(7*S.scale))
+                local selL=mkLbl(selBg,item.Opts[1],S.f_small,C.txt1,false,Enum.TextXAlignment.Center); selL.Size=UDim2.new(1,0,1,0)
+                local sBtn=Instance.new("TextButton"); sBtn.Size=UDim2.new(1,0,1,0); sBtn.BackgroundTransparency=1; sBtn.Text=""; sBtn.Parent=selBg
+                sBtn.MouseButton1Click:Connect(function() selIdx.v=(selIdx.v%#item.Opts)+1; selL.Text=item.Opts[selIdx.v] end)
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- TOGGLE VISIBILIDADE
+-- ============================================================
+local visible=true
+
+if S.isMobile then
+    local tS=math.max(math.floor(36*S.scale),28)
+    local togBtn=Instance.new("TextButton"); togBtn.Size=UDim2.new(0,tS,0,tS)
+    togBtn.Position=UDim2.new(1,-tS-8,0,8); togBtn.BackgroundColor3=C.accent
+    togBtn.Text="☰"; togBtn.TextColor3=C.txt0; togBtn.TextSize=math.max(math.floor(16*S.scale),11)
+    togBtn.Font=Enum.Font.GothamBold; togBtn.ZIndex=200; togBtn.Parent=SG; corner(togBtn,999); stroke(togBtn,C.border,1)
+    togBtn.MouseButton1Click:Connect(function()
+        visible=not visible; Main.Visible=visible
+        tw(togBtn,{BackgroundColor3=visible and C.accent or C.bg1},0.2)
+    end)
+else
+    UserInputService.InputBegan:Connect(function(inp,gpe)
+        if gpe then return end
+        if inp.KeyCode==Enum.KeyCode.RightShift then visible=not visible; Main.Visible=visible end
+    end)
+end
+
+-- ============================================================
+-- INICIAR + ANIMAÇÃO
+-- ============================================================
+setPage("scripts","Scripts")
+
+Main.Size=UDim2.new(0,S.guiW,0,0); Main.ClipsDescendants=true
+tw(Main,{Size=UDim2.new(0,S.guiW,0,S.guiH)},0.3,Enum.EasingStyle.Back,Enum.EasingDirection.Out)
+task.delay(0.32,function() Main.ClipsDescendants=false end)
+
+print(("[AnxieeHub V2] Escala: %.2f | %dx%d | Mobile: %s"):format(S.scale,S.guiW,S.guiH,tostring(S.isMobile)))
+print("[AnxieeHub V2] Carregando thumbnails dos jogos via rbxthumb://...")
